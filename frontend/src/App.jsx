@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, useNaviga
 import mermaid from 'mermaid'
 import Editor from '@monaco-editor/react'
 import './App.css'
+import LLMOutputRenderer from './LLMOutputRenderer'
 
 mermaid.initialize({ startOnLoad: true })
 
@@ -269,10 +270,24 @@ function PhasePage({ phase }) {
     setLoading(false)
   }
 
-  const renderOutput = (text) => {
+  const sanitizeHtml = (html) => {
+    return html.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+  }
+
+  const renderOutput = (text, phase) => {
     if (!text) {
       return <p className="card-body">No output yet. Run the previous phase to generate artifacts.</p>
     }
+
+    if (phase === 'requirement' && /<\/?(div|h[1-6]|p|ul|ol|li|span|strong|em|b|i|section|article|style|br|hr|table|tr|td|th|tbody|thead|blockquote|pre|code)[^>]*>/i.test(text)) {
+      return (
+        <div
+          className="requirement-output"
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(text) }}
+        />
+      )
+    }
+
     const parts = text.split(/(```mermaid[\s\S]*?```)/g)
     return parts.map((part, index) => {
       if (part.startsWith('```mermaid')) {
@@ -330,7 +345,7 @@ function PhasePage({ phase }) {
       >
         <div className="phase-main">
           <div className="phase-main-header">
-            <div className="phase-main-title">AI generated {prettyPhase} output</div>
+            <div className="phase-main-title"> Agent Generated {prettyPhase} output</div>
           </div>
           <div className="phase-main-body">
             {phase === 'coding' ? (
@@ -368,7 +383,7 @@ function PhasePage({ phase }) {
                 </div>
               </div>
             ) : (
-              renderOutput(output)
+              <LLMOutputRenderer text={output} phase={phase} />
             )}
           </div>
         </div>

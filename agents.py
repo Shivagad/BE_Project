@@ -7,7 +7,10 @@ load_dotenv()
 llm = LLM(
     model="gpt-3.5-turbo",
     api_key=os.getenv("OPENROUTER_API_KEY"),
-    base_url="https://openrouter.ai/api/v1"
+    base_url="https://openrouter.ai/api/v1",
+    max_tokens=int(os.getenv("LLM_MAX_TOKENS", "2200")),
+    temperature=float(os.getenv("LLM_TEMPERATURE", "0.25")),
+    top_p=float(os.getenv("LLM_TOP_P", "0.9"))
 )
 
 requirement_agent = Agent(
@@ -44,3 +47,5 @@ deployment_agent = Agent(
     backstory="Expert in cloud deployment",
     llm=llm
 )
+
+

@@ -376,3 +376,42 @@
   padding-left: 8px;
   border-left: 1px solid #333;
 }
+
+.requirement-output {
+  padding: 10px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #dbeafe;
+  color: #111827;
+  line-height: 1.55;
+}
+
+.requirement-output h1,
+.requirement-output h2,
+.requirement-output h3,
+.requirement-output h4 {
+  margin: 0.2rem 0 0.5rem;
+  line-height: 1.2;
+  color: #1d4ed8;
+  font-weight: 700;
+}
+
+.requirement-output h1 { font-size: 1.8rem; }
+.requirement-output h2 { font-size: 1.45rem; }
+.requirement-output h3 { font-size: 1.25rem; }
+
+.requirement-output p {
+  margin: 0.35rem 0;
+  color: #111827;
+}
+
+.requirement-output ul,
+.requirement-output ol {
+  margin: 0.3rem 0 0.8rem 1.2rem;
+  padding-left: 0.25rem;
+}
+
+.requirement-output li {
+  margin-bottom: 0.25rem;
+}
+
