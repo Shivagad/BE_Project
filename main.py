@@ -93,6 +93,7 @@ def get_phase(phase_name: str):
         return {"output": results[phase_name]}
     return {"output": "Phase not available"}
 
+
 def format_llm_error(e: Exception) -> str:
     message = str(e)
     if "max_tokens" in message or "requires more credits" in message or "402" in message:
