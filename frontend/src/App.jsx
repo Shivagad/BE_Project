@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, NavLink, useLocation, useNaviga
 import mermaid from 'mermaid'
 import Editor from '@monaco-editor/react'
 import './App.css'
+import LLMOutputRenderer from './LLMOutputRenderer'
 
 mermaid.initialize({ startOnLoad: true })
 
@@ -14,6 +15,7 @@ const phaseColors = {
   coding: 'linear-gradient(135deg, #e8f5e8 0%, #c8e6c9 100%)',
   testing: 'linear-gradient(135deg, #fff3e0 0%, #ffcc02 100%)',
   deployment: 'linear-gradient(135deg, #fce4ec 0%, #f8bbd9 100%)',
+  maintenance: 'linear-gradient(135deg, #e0f2f1 0%, #b2dfdb 100%)',
   completed: 'linear-gradient(135deg, #f1f8e9 0%, #dcedc8 100%)'
 }
 
@@ -51,7 +53,7 @@ function Landing() {
       <div>
         <h1>Agentic SDLC Automation</h1>
         <p className="topbar-subtitle">
-          Orchestrate requirements, design, MERN code generation, testing, and deployment from a single AI‑driven console.
+          Orchestrate requirements, design, MERN code generation, testing, deployment, and post‑release maintenance from a single AI‑driven console.
         </p>
       </div>
       <div className="landing-form">
@@ -269,10 +271,24 @@ function PhasePage({ phase }) {
     setLoading(false)
   }
 
-  const renderOutput = (text) => {
+  const sanitizeHtml = (html) => {
+    return html.replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+  }
+
+  const renderOutput = (text, phase) => {
     if (!text) {
       return <p className="card-body">No output yet. Run the previous phase to generate artifacts.</p>
     }
+
+    if (phase === 'requirement' && /<\/?(div|h[1-6]|p|ul|ol|li|span|strong|em|b|i|section|article|style|br|hr|table|tr|td|th|tbody|thead|blockquote|pre|code)[^>]*>/i.test(text)) {
+      return (
+        <div
+          className="requirement-output"
+          dangerouslySetInnerHTML={{ __html: sanitizeHtml(text) }}
+        />
+      )
+    }
+
     const parts = text.split(/(```mermaid[\s\S]*?```)/g)
     return parts.map((part, index) => {
       if (part.startsWith('```mermaid')) {
@@ -342,11 +358,11 @@ function PhasePage({ phase }) {
       )}
       <div
         className="phase-layout"
-        style={{ background: phaseColors[phase], minHeight: '100vh', height: '100vh' }}
+        style={{ background: phaseColors[phase] || phaseColors.requirement, minHeight: '100vh', height: '100vh' }}
       >
         <div className="phase-main">
           <div className="phase-main-header">
-            <div className="phase-main-title">AI generated {prettyPhase} output</div>
+            <div className="phase-main-title"> Agent Generated {prettyPhase} output</div>
           </div>
           <div className="phase-main-body">
             {phase === 'coding' ? (
@@ -384,7 +400,7 @@ function PhasePage({ phase }) {
                 </div>
               </div>
             ) : (
-              renderOutput(output)
+              <LLMOutputRenderer text={output} phase={phase} />
             )}
           </div>
         </div>
@@ -461,6 +477,18 @@ function PhasePage({ phase }) {
               </div>
             </div>
           )}
+          {phase === 'maintenance' && (
+            <div className="card">
+              <div className="card-title">Maintenance agent focus</div>
+              <div className="card-body">
+                <ul className="metrics-list">
+                  <li>SRE handover: SLIs/SLOs, on-call, and error budgets aligned to your SRS.</li>
+                  <li>Runbooks for routine ops, incidents, patching, and change management.</li>
+                  <li>Optional scripts saved under <code>output/maintenance_artifacts/</code> when the model emits <code>file:</code> blocks.</li>
+                </ul>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </>
@@ -472,11 +500,11 @@ function Completed() {
     <div>
       <h2>Project completed</h2>
       <p className="topbar-subtitle">
-        All SDLC phases are finished. You can now deploy the generated MERN application or iterate on any phase.
+        All SDLC phases through maintenance are finished. Operate the MERN application using the generated runbooks or iterate on any phase.
       </p>
       <ul className="info-list">
         <li>Generated artifacts are available under the <code>output/</code> folder.</li>
-        <li>The MERN project is bundled as <code>output/mern_project/</code> and downloadable via the Coding phase.</li>
+        <li>The MERN project lives at <code>output/mern_project/</code>; tests and maintenance docs may appear under <code>testing_artifacts/</code> and <code>maintenance_artifacts/</code>.</li>
       </ul>
     </div>
   )
@@ -493,8 +521,9 @@ function About() {
         <li><strong>Requirements</strong>: Generates a detailed SRS with actors, flows, and constraints.</li>
         <li><strong>Design</strong>: Produces architecture, ER, sequence, and component diagrams using Mermaid.</li>
         <li><strong>Coding</strong>: Emits a full MERN stack codebase as a downloadable zip.</li>
-        <li><strong>Testing</strong>: Suggests test strategies and can run test commands against the generated project.</li>
-        <li><strong>Deployment</strong>: Outputs environment, infra, and rollout guidance.</li>
+        <li><strong>Testing</strong>: Produces runnable Jest/Vitest assets, CI snippets, and requirement traceability—not generic test advice.</li>
+        <li><strong>Deployment</strong>: Produces Docker, CI/CD, monitoring, and command-level runbooks for real releases.</li>
+        <li><strong>Maintenance</strong>: Post-deployment SRE handover—SLIs/SLOs, patching, incidents, and ongoing change management.</li>
       </ul>
     </div>
   )
@@ -504,7 +533,7 @@ function ShellLayout({ children }) {
   const location = useLocation()
   const currentPhaseRoute = location.pathname.split('/')[1] || ''
 
-  const phaseOrder = ['requirement', 'design', 'coding', 'testing', 'deployment']
+  const phaseOrder = ['requirement', 'design', 'coding', 'testing', 'deployment', 'maintenance']
 
   return (
     <div className="app-shell">
@@ -550,7 +579,7 @@ function ShellLayout({ children }) {
                   }
                 >
                   <span>
-                    {p.charAt(0).toUpperCase() + p.slice(1)}
+                    {p === 'maintenance' ? 'Maintenance' : p.charAt(0).toUpperCase() + p.slice(1)}
                   </span>
                   <span className="phase-chip">
                     {p === currentPhaseRoute ? 'Active' : 'Ready'}
@@ -566,7 +595,7 @@ function ShellLayout({ children }) {
           <div>
             <div className="topbar-title">Automation of SDLC phases using agentic AI</div>
             <div className="topbar-subtitle">
-              Move from idea to deployable MERN implementation with AI‑assisted requirements, design, coding, testing, and deployment.
+              Move from idea to deployable MERN implementation with AI‑assisted requirements, design, coding, testing, deployment, and maintenance.
             </div>
           </div>
           {currentPhaseRoute && phaseOrder.includes(currentPhaseRoute) && (
@@ -661,6 +690,7 @@ function App() {
           <Route path="/coding" element={<PhasePage phase="coding" setParsedFiles={setParsedFiles} setFiles={setFiles} />} />
           <Route path="/testing" element={<PhasePage phase="testing" />} />
           <Route path="/deployment" element={<PhasePage phase="deployment" />} />
+          <Route path="/maintenance" element={<PhasePage phase="maintenance" />} />
           <Route path="/ide" element={<IDEPage files={files} parsedFiles={parsedFiles} />} />
           <Route path="/completed" element={<Completed />} />
         </Routes>

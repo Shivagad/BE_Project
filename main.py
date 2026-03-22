@@ -1,7 +1,14 @@
 from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from crew import run_requirement, run_design, run_coding, run_testing, run_deployment
+from crew import (
+    run_requirement,
+    run_design,
+    run_coding,
+    run_testing,
+    run_deployment,
+    run_maintenance,
+)
 import re
 import os
 import subprocess
@@ -47,6 +54,7 @@ def save_generated_files(llm_output: str, phase: str) -> bool:
     Persist LLM output to disk.
     - Coding phase: expects ```file:...``` blocks that become a MERN project under output/mern_project.
     - Testing phase: stores test artifacts under output/testing_artifacts.
+    - Maintenance phase: stores docs/scripts under output/maintenance_artifacts.
     Backward compatible: if no file blocks exist, stores raw output as output/<phase>.md
     """
     file_blocks = re.findall(r"```file:(.*?)\n([\s\S]*?)```", llm_output)
@@ -76,6 +84,14 @@ def save_generated_files(llm_output: str, phase: str) -> bool:
         (OUTPUT_ROOT / "testing.raw.md").write_text(llm_output, encoding="utf-8")
         return True
 
+    if phase == "maintenance" and file_blocks:
+        maint_root = OUTPUT_ROOT / "maintenance_artifacts"
+        maint_root.mkdir(parents=True, exist_ok=True)
+        for raw_path, content in file_blocks:
+            _safe_write_file(maint_root, raw_path, content.rstrip() + "\n")
+        (OUTPUT_ROOT / "maintenance.raw.md").write_text(llm_output, encoding="utf-8")
+        return True
+
     (OUTPUT_ROOT / f"{phase}.md").write_text(llm_output, encoding="utf-8")
     return False
 
@@ -93,13 +109,28 @@ def get_phase(phase_name: str):
         return {"output": results[phase_name]}
     return {"output": "Phase not available"}
 
+
+def format_llm_error(e: Exception) -> str:
+    message = str(e)
+    if "max_tokens" in message or "requires more credits" in message or "402" in message:
+        return (
+            "LLM request failed due to token/credit limits. "
+            "Try smaller prompts, lower LLM_MAX_TOKENS, or add credits. "
+            f"Error: {message}"
+        )
+    return message
+
+
 @app.post("/start")
 def start(request: StartRequest):
     global current_project, current_phase, results
     current_project = request.project + " " + request.description
     current_phase = "requirement"
     results = {}
-    output = run_requirement(current_project)
+    try:
+        output = run_requirement(current_project)
+    except Exception as e:
+        return {"error": "Requirement phase failed. Please retry. " + format_llm_error(e)}
     results["requirement"] = output
     return {"phase": "requirement", "output": output}
 
@@ -107,30 +138,43 @@ def start(request: StartRequest):
 def feedback(request: FeedbackRequest):
     global current_phase, results
     if request.action == "approve":
-        if current_phase == "requirement":
-            current_phase = "design"
-            output = run_design(results["requirement"])
-            results["design"] = output
-            return {"phase": "design", "output": output}
-        elif current_phase == "design":
-            current_phase = "coding"
-            output = run_coding(results["design"])
-            save_generated_files(output, "coding")
-            results["coding"] = output
-            return {"phase": "coding", "output": output}
-        elif current_phase == "coding":
-            current_phase = "testing"
-            output = run_testing(results["coding"])
-            save_generated_files(output, "testing")
-            results["testing"] = output
-            return {"phase": "testing", "output": output}
-        elif current_phase == "testing":
-            current_phase = "deployment"
-            output = run_deployment(results["testing"])
-            results["deployment"] = output
-            return {"phase": "deployment", "output": output}
-        elif current_phase == "deployment":
-            return {"phase": "completed", "output": "Project deployed successfully!"}
+        try:
+            if current_phase == "requirement":
+                current_phase = "design"
+                output = run_design(results["requirement"])
+                results["design"] = output
+                return {"phase": "design", "output": output}
+            elif current_phase == "design":
+                current_phase = "coding"
+                output = run_coding(results["design"],results["requirement"])
+                save_generated_files(output, "coding")
+                results["coding"] = output
+                return {"phase": "coding", "output": output}
+            elif current_phase == "coding":
+                current_phase = "testing"
+                output = run_testing(results["coding"],results["requirement"])
+                save_generated_files(output, "testing")
+                results["testing"] = output
+                return {"phase": "testing", "output": output}
+            elif current_phase == "testing":
+                current_phase = "deployment"
+                output = run_deployment(results["testing"],results["coding"])
+                results["deployment"] = output
+                return {"phase": "deployment", "output": output}
+            elif current_phase == "deployment":
+                current_phase = "maintenance"
+                output = run_maintenance(
+                    results["deployment"],
+                    results["testing"],
+                    results["requirement"],
+                )
+                save_generated_files(output, "maintenance")
+                results["maintenance"] = output
+                return {"phase": "maintenance", "output": output}
+            elif current_phase == "maintenance":
+                return {"phase": "completed", "output": "SDLC complete through maintenance handover."}
+        except Exception as e:
+            return {"error": "Phase failed due to LLM/internal error. Try again with retry. " + format_llm_error(e)}
     elif request.action == "modify":
         changes = (request.changes or "").strip()
         if not changes:
@@ -145,23 +189,36 @@ def feedback(request: FeedbackRequest):
             output = run_design(base + "\nUser design changes:\n" + changes)
             results["design"] = output
             return {"phase": "design", "output": output}
-        if current_phase == "coding":
-            base = results.get("design", "")
-            output = run_coding(base + "\nUser coding changes:\n" + changes)
-            save_generated_files(output, "coding")
-            results["coding"] = output
-            return {"phase": "coding", "output": output}
-        if current_phase == "testing":
-            base = results.get("coding", "")
-            output = run_testing(base + "\nUser testing changes:\n" + changes)
-            save_generated_files(output, "testing")
-            results["testing"] = output
-            return {"phase": "testing", "output": output}
-        if current_phase == "deployment":
-            base = results.get("testing", "")
-            output = run_deployment(base + "\nUser deployment changes:\n" + changes)
-            results["deployment"] = output
-            return {"phase": "deployment", "output": output}
+        try:
+            if current_phase == "coding":
+                base = results.get("design", "")
+                output = run_coding(base + "\nUser coding changes:\n" + changes)
+                save_generated_files(output, "coding")
+                results["coding"] = output
+                return {"phase": "coding", "output": output}
+            if current_phase == "testing":
+                base = results.get("coding", "")
+                output = run_testing(base + "\nUser testing changes:\n" + changes)
+                save_generated_files(output, "testing")
+                results["testing"] = output
+                return {"phase": "testing", "output": output}
+            if current_phase == "deployment":
+                base = results.get("testing", "")
+                output = run_deployment(base + "\nUser deployment changes:\n" + changes)
+                results["deployment"] = output
+                return {"phase": "deployment", "output": output}
+            if current_phase == "maintenance":
+                base = results.get("deployment", "")
+                output = run_maintenance(
+                    base + "\nUser maintenance changes:\n" + changes,
+                    results.get("testing", ""),
+                    results.get("requirement", ""),
+                )
+                save_generated_files(output, "maintenance")
+                results["maintenance"] = output
+                return {"phase": "maintenance", "output": output}
+        except Exception as e:
+            return {"error": "Phase failed due to LLM/internal error. Try again with retry. " + format_llm_error(e)}
 
         return {"error": "Unknown phase for modify"}
     return {"error": "Invalid action"}
