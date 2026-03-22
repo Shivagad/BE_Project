@@ -106,7 +106,7 @@ function PhasePage({ phase }) {
   const [fileContent, setFileContent] = useState('')
   const [parsedFiles, setParsedFiles] = useState({})
   const [terminalInput, setTerminalInput] = useState('')
-  const [terminalOutput, setTerminalOutput] = useState('')
+  const [terminalOutput, setTerminalOutput] = useState('[Terminal ready - commands run in output/mern_project directory]')
   const navigate = useNavigate()
   const [saveStatus, setSaveStatus] = useState('')
   const handleSaveFile = async () => {
@@ -311,9 +311,25 @@ function PhasePage({ phase }) {
     }
   }
 
-  // Simulated terminal (no backend integration)
-  const handleTerminalRun = () => {
-    setTerminalOutput((prev) => prev + `\n$ ${terminalInput}\n[Simulated output for: ${terminalInput}]`)
+  // Simulated terminal (now real via backend)
+  const handleTerminalRun = async () => {
+    if (!terminalInput.trim()) return
+    setTerminalOutput((prev) => prev + `\n$ ${terminalInput}`)
+    try {
+      const res = await fetch(`${API_BASE}/execute_command`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ command: terminalInput })
+      })
+      const data = await res.json()
+      let output = ''
+      if (data.stdout) output += `\n${data.stdout}`
+      if (data.stderr) output += `\n${data.stderr}`
+      if (data.error) output += `\nError: ${data.error}`
+      setTerminalOutput((prev) => prev + output)
+    } catch (e) {
+      setTerminalOutput((prev) => prev + `\nError: ${e.message}`)
+    }
     setTerminalInput('')
   }
 

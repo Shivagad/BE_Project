@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Response, Request
+from fastapi import FastAPI, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from crew import run_requirement, run_design, run_coding, run_testing, run_deployment
@@ -114,7 +114,7 @@ def feedback(request: FeedbackRequest):
             return {"phase": "design", "output": output}
         elif current_phase == "design":
             current_phase = "coding"
-            output = run_coding(results["design"],results["requirement"])
+            output = run_coding(results["design"])
             save_generated_files(output, "coding")
             results["coding"] = output
             return {"phase": "coding", "output": output}
@@ -247,16 +247,3 @@ def download():
     zip_buffer.seek(0)
     filename = "mern_project.zip" if MERN_ROOT.exists() else "output.zip"
     return Response(zip_buffer.getvalue(), media_type='application/zip', headers={"Content-Disposition": f"attachment; filename={filename}"})
-
-@app.post("/save_file")
-async def save_file(request: Request):
-    data = await request.json()
-    rel_path = data.get("path")
-    content = data.get("content")
-    if not rel_path or content is None:
-        return {"error": "Missing path or content"}
-    try:
-        _safe_write_file(MERN_ROOT, rel_path, content)
-        return {"success": True}
-    except Exception as e:
-        return {"error": str(e)}
